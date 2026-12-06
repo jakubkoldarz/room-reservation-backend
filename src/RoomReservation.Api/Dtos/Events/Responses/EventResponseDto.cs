@@ -1,4 +1,5 @@
 ﻿using RoomReservation.Api.Dtos.Rooms.Responses;
+using RoomReservation.Core.Enums;
 
 namespace RoomReservation.Api.Dtos.Events.Responses
 {
@@ -11,6 +12,7 @@ namespace RoomReservation.Api.Dtos.Events.Responses
         public required bool IsClosed { get; init; }
         public TimeOnly? StartTime { get; init; }
         public TimeOnly? EndTime { get; init; }
+        public required EventPriority Priority { get; init; }
         public required IReadOnlyList<BasicRoomResponseDto> Rooms { get; init; } = [];
 
     }

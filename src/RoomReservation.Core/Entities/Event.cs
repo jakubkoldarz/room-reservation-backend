@@ -1,4 +1,6 @@
-﻿namespace RoomReservation.Core.Entities
+﻿using RoomReservation.Core.Enums;
+
+namespace RoomReservation.Core.Entities
 {
     public class Event
     {
@@ -12,6 +14,8 @@
         public required bool IsClosed { get; set; }
         public TimeOnly? StartTime { get; set; }
         public TimeOnly? EndTime { get; set; }
+
+        public EventPriority Priority { get; set; } = EventPriority.Medium;
 
         public ICollection<Room> Rooms { get; set; } = [];
     }

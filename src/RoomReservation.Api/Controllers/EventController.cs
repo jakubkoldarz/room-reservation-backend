@@ -72,7 +72,8 @@ namespace RoomReservation.Api.Controllers
                 EndDate: request.EndDate,
                 IsClosed: request.IsClosed,
                 StartTime: request.StartTime,
-                EndTime: request.EndTime
+                EndTime: request.EndTime,
+                Priority: request.Priority
             );
         }
     }

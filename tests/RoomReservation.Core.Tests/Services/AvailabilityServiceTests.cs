@@ -39,9 +39,10 @@ namespace RoomReservation.Core.Tests.Services
         private Reservation ReservationOn(DateOnly date, int from, int to)
             => new() { RoomId = _room.Id, Date = date, StartTime = new TimeOnly(from, 0), EndTime = new TimeOnly(to, 0), Status = ReservationStatus.Approved };
 
-        private Event EventOn(DateOnly date, bool isClosed, int? from = null, int? to = null) => new()
+        private Event EventOn(DateOnly date, bool isClosed, int? from = null, int? to = null, EventPriority priority = EventPriority.Medium) => new()
         {
             Name = "Egzamin",
+            Priority = priority,
             StartDate = date,
             EndDate = date,
             IsClosed = isClosed,
@@ -155,6 +156,36 @@ namespace RoomReservation.Core.Tests.Services
 
             resolution.StartTime.Should().Be(new TimeOnly(10, 0));
             resolution.EndTime.Should().Be(new TimeOnly(12, 0));
+        }
+
+        [Fact]
+        public async Task ResolveAvailabilityAsync_WhenEventsOverlap_UsesHighestPriority()
+        {
+            _availabilitiesMock.Setup(x => x.GetByRoomAsync(_room.Id)).ReturnsAsync([Slot(DayOfWeek.Monday, 8, 16, _room.Id)]);
+            _eventsMock.Setup(x => x.GetActiveByRoomAsync(_room.Id)).ReturnsAsync([
+                EventOn(Monday, isClosed: false, from: 8, to: 20, priority: EventPriority.Low),
+                EventOn(Monday, isClosed: true, priority: EventPriority.High),
+                EventOn(Monday, isClosed: false, from: 10, to: 12, priority: EventPriority.Medium),
+            ]);
+
+            var resolution = await _sut.ResolveAvailabilityAsync(_room.Id, Monday);
+
+            resolution.IsClosed.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task GetConflictingReservationsForRoomsAsync_WhenHigherEventIsRemoved_UsesLowerEventHours()
+        {
+            var lateReservation = ReservationOn(Monday, 18, 19);
+            _reservationsMock.Setup(x => x.GetActiveFutureByRoomIdsAsync(It.IsAny<IReadOnlyList<Guid>>(), Monday, Monday))
+                             .ReturnsAsync([lateReservation]);
+            var remainingLow = EventOn(Monday, isClosed: false, from: 8, to: 20, priority: EventPriority.Low);
+
+            var withLow = await _sut.GetConflictingReservationsForRoomsAsync([_room.Id], [Slot(DayOfWeek.Monday, 8, 16, _room.Id)], [remainingLow], Monday, Monday);
+            var withoutEvents = await _sut.GetConflictingReservationsForRoomsAsync([_room.Id], [Slot(DayOfWeek.Monday, 8, 16, _room.Id)], [], Monday, Monday);
+
+            withLow.Should().BeEmpty();
+            withoutEvents.Should().ContainSingle().Which.Should().BeSameAs(lateReservation);
         }
 
         #endregion

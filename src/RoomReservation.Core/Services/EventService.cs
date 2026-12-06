@@ -19,7 +19,7 @@ namespace RoomReservation.Core.Services
         IUnitOfWork unitOfWork,
         TimeProvider timeProvider) : IEventService
     {
-        public IReadOnlyList<Event> GetConflictingEvents(IReadOnlyList<Guid> roomIds, DateOnly startDate, DateOnly endDate, IReadOnlyList<Event> existingEvents, Guid? excludeEventId = null)
+        public IReadOnlyList<Event> GetConflictingEvents(IReadOnlyList<Guid> roomIds, DateOnly startDate, DateOnly endDate, EventPriority priority, IReadOnlyList<Event> existingEvents, Guid? excludeEventId = null)
         {
             var relevantEvents = existingEvents.Where(e => excludeEventId is null || e.Id != excludeEventId);
 
@@ -27,6 +27,9 @@ namespace RoomReservation.Core.Services
 
             foreach (var existingEvent in relevantEvents)
             {
+                if (existingEvent.Priority != priority)
+                    continue;
+
                 bool noDateOverlap = endDate < existingEvent.StartDate || existingEvent.EndDate < startDate;
                 if (noDateOverlap)
                     continue;
@@ -50,7 +53,7 @@ namespace RoomReservation.Core.Services
                 return validationResult.Error;
 
             var existingEvents = await eventRepository.GetActiveByRoomIdsAsync(roomIds);
-            var conflictingEvents = GetConflictingEvents(roomIds, request.StartDate, request.EndDate, existingEvents);
+            var conflictingEvents = GetConflictingEvents(roomIds, request.StartDate, request.EndDate, request.Priority, existingEvents);
             if (conflictingEvents.Any())
                 return EventConflict(conflictingEvents);
 
@@ -62,15 +65,22 @@ namespace RoomReservation.Core.Services
                 IsClosed = request.IsClosed,
                 StartTime = request.StartTime,
                 EndTime = request.EndTime,
+                Priority = request.Priority,
                 Rooms = [.. rooms],
             };
 
-            var conflictingReservations = await reservationService.GetConflictingWithEventAsync(newEvent);
+            var availabilities = await availabilityRepository.GetByRoomIdsAsync(roomIds);
+            var conflictingReservations = await availabilityService.GetConflictingReservationsForRoomsAsync(
+                roomIds,
+                availabilities,
+                [.. existingEvents, newEvent],
+                request.StartDate,
+                request.EndDate);
             if (!force && conflictingReservations.Any())
                 return ReservationConflict(conflictingReservations);
 
             eventRepository.Add(newEvent);
-            await reservationService.BulkForceCancelAsync(conflictingReservations, "Zmiany administracyjne");
+            await reservationService.BulkForceCancelAsync(conflictingReservations, "Administrative changes");
             await unitOfWork.SaveChangesAsync();
 
             return ResultT<Event>.Success(newEvent);
@@ -92,12 +102,17 @@ namespace RoomReservation.Core.Services
 
             var availabilities = await availabilityRepository.GetByRoomIdsAsync(roomIds);
 
-            var conflicts = await availabilityService.GetConflictingReservationsForRoomsAsync(roomIds, availabilities, remainingEvents);
+            var conflicts = await availabilityService.GetConflictingReservationsForRoomsAsync(
+                roomIds,
+                availabilities,
+                remainingEvents,
+                existingEvent.StartDate,
+                existingEvent.EndDate);
             if (!force && conflicts.Any())
                 return ReservationConflict(conflicts);
 
             eventRepository.Remove(existingEvent);
-            await reservationService.BulkForceCancelAsync(conflicts, "Zmiany administracyjne w dostępności sal");
+            await reservationService.BulkForceCancelAsync(conflicts, "Administrative changes to room availability");
             await unitOfWork.SaveChangesAsync();
 
             return Result.Success();
@@ -133,7 +148,7 @@ namespace RoomReservation.Core.Services
                 return validationResult.Error;
 
             var otherEvents = await eventRepository.GetActiveByRoomIdsAsync(roomIds);
-            var conflictingEvents = GetConflictingEvents(roomIds, request.StartDate, request.EndDate, otherEvents, excludeEventId: eventId);
+            var conflictingEvents = GetConflictingEvents(roomIds, request.StartDate, request.EndDate, request.Priority, otherEvents, excludeEventId: eventId);
             if (conflictingEvents.Any())
                 return EventConflict(conflictingEvents);
 
@@ -146,6 +161,7 @@ namespace RoomReservation.Core.Services
                 IsClosed = request.IsClosed,
                 StartTime = request.StartTime,
                 EndTime = request.EndTime,
+                Priority = request.Priority,
                 Rooms = [.. rooms],
             };
 
@@ -154,10 +170,14 @@ namespace RoomReservation.Core.Services
                 .Where(e => e.Id != eventId);
             var availabilities = await availabilityRepository.GetByRoomIdsAsync(affectedRoomIds);
 
+            var affectedFrom = toUpdate.StartDate < request.StartDate ? toUpdate.StartDate : request.StartDate;
+            var affectedTo = toUpdate.EndDate > request.EndDate ? toUpdate.EndDate : request.EndDate;
             var conflictingReservations = await availabilityService.GetConflictingReservationsForRoomsAsync(
                 affectedRoomIds,
                 availabilities,
-                [.. remainingEvents, candidate]);
+                [.. remainingEvents, candidate],
+                affectedFrom,
+                affectedTo);
             if (!force && conflictingReservations.Any())
                 return ReservationConflict(conflictingReservations);
 
@@ -167,9 +187,10 @@ namespace RoomReservation.Core.Services
             toUpdate.IsClosed = request.IsClosed;
             toUpdate.StartTime = request.StartTime;
             toUpdate.EndTime = request.EndTime;
+            toUpdate.Priority = request.Priority;
             toUpdate.Rooms = [.. rooms];
 
-            await reservationService.BulkForceCancelAsync(conflictingReservations, "Zmiany administracyjne");
+            await reservationService.BulkForceCancelAsync(conflictingReservations, "Administrative changes");
             await unitOfWork.SaveChangesAsync();
 
             return ResultT<Event>.Success(toUpdate);
