@@ -68,10 +68,10 @@ namespace RoomReservation.Core.Services
             return conflictingReservations;
         }
 
-        public async Task<IReadOnlyList<Reservation>> GetConflictingReservationsForRoomsAsync(IReadOnlyList<Guid> roomIds, IReadOnlyList<Availability> availabilities, IReadOnlyList<Event> events)
+        public async Task<IReadOnlyList<Reservation>> GetConflictingReservationsForRoomsAsync(IReadOnlyList<Guid> roomIds, IReadOnlyList<Availability> availabilities, IReadOnlyList<Event> events, DateOnly from, DateOnly to)
         {
             var conflictingReservations = new List<Reservation>();
-            var activeReservations = await reservationRepository.GetActiveFutureByRoomIdsAsync(roomIds);
+            var activeReservations = await reservationRepository.GetActiveFutureByRoomIdsAsync(roomIds, from, to);
             var groupedReservations = activeReservations.GroupBy(r => r.RoomId);
 
             foreach (var roomGroup in groupedReservations)
@@ -102,14 +102,28 @@ namespace RoomReservation.Core.Services
             return true;
         }
 
+        private static Event? WinningEvent(Guid roomId, DateOnly date, IReadOnlyList<Event> events)
+        {
+            Event? winner = null;
+            foreach (var ev in events)
+            {
+                var coversDate = ev.StartDate <= date && date <= ev.EndDate;
+                if (!coversDate || !ev.Rooms.Any(r => r.Id == roomId))
+                    continue;
+
+                if (winner is null || ev.Priority > winner.Priority)
+                    winner = ev;
+            }
+            return winner;
+        }
+
         private static AvailabilityResolution ResolveAvailability(
             Guid roomId,
             DateOnly date,
             IReadOnlyList<Availability> availabilities,
             IReadOnlyList<Event> events)
         {
-            var activeEvent = events.FirstOrDefault(e =>
-                e.Rooms.Any(r => r.Id == roomId) && e.StartDate <= date && e.EndDate >= date);
+            var activeEvent = WinningEvent(roomId, date, events);
 
             if (activeEvent is not null)
             {

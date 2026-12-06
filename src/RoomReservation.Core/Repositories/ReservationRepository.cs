@@ -161,10 +161,10 @@ namespace RoomReservation.Core.Repositories
             return reservations;
         }
 
-        public async Task<IReadOnlyList<Reservation>> GetActiveFutureByRoomIdsAsync(IReadOnlyList<Guid> roomIds)
+        public async Task<IReadOnlyList<Reservation>> GetActiveFutureByRoomIdsAsync(IReadOnlyList<Guid> roomIds, DateOnly from, DateOnly to)
         {
             var reservations = await db.Reservations
-                .Where(r => roomIds.Contains(r.RoomId))
+                .Where(r => roomIds.Contains(r.RoomId) && r.Date >= from && r.Date <= to)
                 .WhereActiveNotStarted(timeProvider.WarsawNow())
                 .ToListAsync();
 

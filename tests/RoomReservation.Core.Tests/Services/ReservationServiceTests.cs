@@ -557,46 +557,5 @@ namespace RoomReservation.Core.Tests.Services
         }
 
         #endregion
-        #region GetConflictingWithEventAsync
-
-        [Fact]
-        public async Task GetConflictingWithEventAsync_WhenEventIsOpen_ReturnsReservationsOutsideEventHours()
-        {
-            var inside = CreateReservation(new TimeOnly(10, 0), new TimeOnly(11, 0));
-            var outside = CreateReservation(new TimeOnly(15, 0), new TimeOnly(16, 0));
-            var otherDay = CreateReservation(new TimeOnly(15, 0), new TimeOnly(16, 0), date: Tomorrow.AddDays(5));
-            _reservationsMock.Setup(x => x.GetActiveFutureByRoomIdsAsync(It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync([inside, outside, otherDay]);
-
-            var ev = new Event
-            {
-                Name = "Konferencja",
-                StartDate = Tomorrow,
-                EndDate = Tomorrow,
-                IsClosed = false,
-                StartTime = new TimeOnly(9, 0),
-                EndTime = new TimeOnly(12, 0),
-                Rooms = [_room]
-            };
-
-            var result = await _sut.GetConflictingWithEventAsync(ev);
-
-            result.Should().ContainSingle().Which.Should().BeSameAs(outside);
-        }
-
-        [Fact]
-        public async Task GetConflictingWithEventAsync_WhenEventIsClosed_ReturnsAllReservationsInRange()
-        {
-            var first = CreateReservation(new TimeOnly(10, 0), new TimeOnly(11, 0));
-            var second = CreateReservation(new TimeOnly(15, 0), new TimeOnly(16, 0));
-            _reservationsMock.Setup(x => x.GetActiveFutureByRoomIdsAsync(It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync([first, second]);
-
-            var ev = new Event { Name = "Remont", StartDate = Tomorrow, EndDate = Tomorrow, IsClosed = true, Rooms = [_room] };
-
-            var result = await _sut.GetConflictingWithEventAsync(ev);
-
-            result.Should().HaveCount(2);
-        }
-
-        #endregion
     }
 }

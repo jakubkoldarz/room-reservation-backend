@@ -19,6 +19,6 @@ namespace RoomReservation.Core.Interfaces
         void Remove(Reservation reservation);
 
         Task<IReadOnlyList<Reservation>> GetActiveFutureByRoomAsync(Guid roomId); 
-        Task<IReadOnlyList<Reservation>> GetActiveFutureByRoomIdsAsync(IReadOnlyList<Guid> roomIds);
+        Task<IReadOnlyList<Reservation>> GetActiveFutureByRoomIdsAsync(IReadOnlyList<Guid> roomIds, DateOnly from, DateOnly to);
     }
 }

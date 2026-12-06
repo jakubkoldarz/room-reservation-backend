@@ -1,5 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 
+using RoomReservation.Core.Enums;
+
 namespace RoomReservation.Core.Models.Events
 {
     public record EventModel
@@ -9,6 +11,7 @@ namespace RoomReservation.Core.Models.Events
         [Required] DateOnly EndDate,
         [Required] bool IsClosed,
         TimeOnly? StartTime,
-        TimeOnly? EndTime
+        TimeOnly? EndTime,
+        EventPriority Priority
     );
 }

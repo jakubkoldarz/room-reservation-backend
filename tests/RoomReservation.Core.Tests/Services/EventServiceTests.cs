@@ -37,14 +37,13 @@ namespace RoomReservation.Core.Tests.Services
 
             _roomsMock.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync([_room]);
             _eventsMock.Setup(x => x.GetActiveByRoomIdsAsync(It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync([]);
-            _reservationServiceMock.Setup(x => x.GetConflictingWithEventAsync(It.IsAny<Event>())).ReturnsAsync([]);
-            _availabilityServiceMock.Setup(x => x.GetConflictingReservationsForRoomsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Availability>>(), It.IsAny<IReadOnlyList<Event>>()))
+            _availabilityServiceMock.Setup(x => x.GetConflictingReservationsForRoomsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Availability>>(), It.IsAny<IReadOnlyList<Event>>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
                                     .ReturnsAsync([]);
             _reservationServiceMock.Setup(x => x.BulkForceCancelAsync(It.IsAny<IReadOnlyList<Reservation>>(), It.IsAny<string?>(), It.IsAny<Guid?>()))
                                    .ReturnsAsync(Result.Success());
         }
 
-        private static EventModel ClosedEvent(DateOnly start, DateOnly end) => new("Remont", start, end, true, null, null);
+        private static EventModel ClosedEvent(DateOnly start, DateOnly end) => new("Remont", start, end, true, null, null, EventPriority.Medium);
 
         private Event ExistingEvent(DateOnly start, DateOnly end) => new()
         {
@@ -77,7 +76,7 @@ namespace RoomReservation.Core.Tests.Services
         [Fact]
         public async Task CreateAsync_WhenClosedEventHasHours_ReturnsBadRequest()
         {
-            var request = new EventModel("Remont", Today.AddDays(1), Today.AddDays(1), true, new TimeOnly(8, 0), new TimeOnly(10, 0));
+            var request = new EventModel("Remont", Today.AddDays(1), Today.AddDays(1), true, new TimeOnly(8, 0), new TimeOnly(10, 0), EventPriority.Medium);
 
             var result = await _sut.CreateAsync([_room.Id], request);
 
@@ -87,7 +86,7 @@ namespace RoomReservation.Core.Tests.Services
         [Fact]
         public async Task CreateAsync_WhenOpenEventHasNoHours_ReturnsBadRequest()
         {
-            var request = new EventModel("Dzień otwarty", Today.AddDays(1), Today.AddDays(1), false, null, null);
+            var request = new EventModel("Dzień otwarty", Today.AddDays(1), Today.AddDays(1), false, null, null, EventPriority.Medium);
 
             var result = await _sut.CreateAsync([_room.Id], request);
 
@@ -117,8 +116,8 @@ namespace RoomReservation.Core.Tests.Services
         [Fact]
         public async Task CreateAsync_WhenReservationsConflictAndNoForce_ReturnsConflictError()
         {
-            _reservationServiceMock.Setup(x => x.GetConflictingWithEventAsync(It.IsAny<Event>()))
-                                   .ReturnsAsync([ReservationOn(Today.AddDays(1))]);
+            _availabilityServiceMock.Setup(x => x.GetConflictingReservationsForRoomsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Availability>>(), It.IsAny<IReadOnlyList<Event>>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
+                                    .ReturnsAsync([ReservationOn(Today.AddDays(1))]);
 
             var result = await _sut.CreateAsync([_room.Id], ClosedEvent(Today.AddDays(1), Today.AddDays(1)));
 
@@ -130,7 +129,7 @@ namespace RoomReservation.Core.Tests.Services
         public async Task CreateAsync_WhenForced_AddsEventAndCancelsConflictingReservations()
         {
             IReadOnlyList<Reservation> conflicts = [ReservationOn(Today.AddDays(1))];
-            _reservationServiceMock.Setup(x => x.GetConflictingWithEventAsync(It.IsAny<Event>())).ReturnsAsync(conflicts);
+            _availabilityServiceMock.Setup(x => x.GetConflictingReservationsForRoomsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Availability>>(), It.IsAny<IReadOnlyList<Event>>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>())).ReturnsAsync(conflicts);
 
             var result = await _sut.CreateAsync([_room.Id], ClosedEvent(Today.AddDays(1), Today.AddDays(1)), force: true);
 
@@ -151,9 +150,50 @@ namespace RoomReservation.Core.Tests.Services
             var excluded = ExistingEvent(Today.AddDays(1), Today.AddDays(3));
             var differentRoom = new Event { Name = "Inna sala", StartDate = Today.AddDays(1), EndDate = Today.AddDays(3), IsClosed = true, Rooms = [otherRoom] };
 
-            var result = _sut.GetConflictingEvents([_room.Id], Today.AddDays(2), Today.AddDays(2), [sameRoom, excluded, differentRoom], excludeEventId: excluded.Id);
+            var result = _sut.GetConflictingEvents([_room.Id], Today.AddDays(2), Today.AddDays(2), EventPriority.Medium, [sameRoom, excluded, differentRoom], excludeEventId: excluded.Id);
 
             result.Should().ContainSingle().Which.Should().BeSameAs(sameRoom);
+        }
+
+        [Fact]
+        public void GetConflictingEvents_IgnoresEventsWithOtherPriority()
+        {
+            var medium = ExistingEvent(Today.AddDays(1), Today.AddDays(3));
+            var high = ExistingEvent(Today.AddDays(1), Today.AddDays(3));
+            high.Priority = EventPriority.High;
+
+            var result = _sut.GetConflictingEvents([_room.Id], Today.AddDays(2), Today.AddDays(2), EventPriority.High, [medium, high]);
+
+            result.Should().ContainSingle().Which.Should().BeSameAs(high);
+        }
+
+        [Fact]
+        public async Task CreateAsync_WhenOverlapsEventWithOtherPriority_AddsEvent()
+        {
+            _eventsMock.Setup(x => x.GetActiveByRoomIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))
+                       .ReturnsAsync([ExistingEvent(Today.AddDays(2), Today.AddDays(4))]);
+            var request = new EventModel("Remont", Today.AddDays(3), Today.AddDays(5), true, null, null, EventPriority.High);
+
+            var result = await _sut.CreateAsync([_room.Id], request);
+
+            result.IsSuccess.Should().BeTrue();
+            result.Value!.Priority.Should().Be(EventPriority.High);
+        }
+
+        [Fact]
+        public async Task CreateAsync_ChecksReservationsWithExistingEventsOnlyInEventDates()
+        {
+            var existing = ExistingEvent(Today.AddDays(10), Today.AddDays(12));
+            _eventsMock.Setup(x => x.GetActiveByRoomIdsAsync(It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync([existing]);
+
+            await _sut.CreateAsync([_room.Id], ClosedEvent(Today.AddDays(1), Today.AddDays(2)));
+
+            _availabilityServiceMock.Verify(x => x.GetConflictingReservationsForRoomsAsync(
+                It.IsAny<IReadOnlyList<Guid>>(),
+                It.IsAny<IReadOnlyList<Availability>>(),
+                It.Is<IReadOnlyList<Event>>(events => events.Count == 2 && events.Contains(existing)),
+                Today.AddDays(1),
+                Today.AddDays(2)), Times.Once);
         }
 
         #endregion
@@ -201,7 +241,7 @@ namespace RoomReservation.Core.Tests.Services
             var ev = ExistingEvent(Today.AddDays(1), Today.AddDays(1));
             _eventsMock.Setup(x => x.GetByIdAsync(ev.Id)).ReturnsAsync(ev);
             _availabilitiesMock.Setup(x => x.GetByRoomIdsAsync(It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync([]);
-            _availabilityServiceMock.Setup(x => x.GetConflictingReservationsForRoomsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Availability>>(), It.IsAny<IReadOnlyList<Event>>()))
+            _availabilityServiceMock.Setup(x => x.GetConflictingReservationsForRoomsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Availability>>(), It.IsAny<IReadOnlyList<Event>>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
                                     .ReturnsAsync([ReservationOn(Today.AddDays(1))]);
 
             var result = await _sut.DeleteAsync(ev.Id);
@@ -216,7 +256,7 @@ namespace RoomReservation.Core.Tests.Services
             var ev = ExistingEvent(Today.AddDays(1), Today.AddDays(1));
             _eventsMock.Setup(x => x.GetByIdAsync(ev.Id)).ReturnsAsync(ev);
             _availabilitiesMock.Setup(x => x.GetByRoomIdsAsync(It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync([]);
-            _availabilityServiceMock.Setup(x => x.GetConflictingReservationsForRoomsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Availability>>(), It.IsAny<IReadOnlyList<Event>>()))
+            _availabilityServiceMock.Setup(x => x.GetConflictingReservationsForRoomsAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<Availability>>(), It.IsAny<IReadOnlyList<Event>>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>()))
                                     .ReturnsAsync([ReservationOn(Today.AddDays(1))]);
 
             var result = await _sut.DeleteAsync(ev.Id, force: true);
@@ -236,7 +276,7 @@ namespace RoomReservation.Core.Tests.Services
             _eventsMock.Setup(x => x.GetByIdAsync(ev.Id)).ReturnsAsync(ev);
             _eventsMock.Setup(x => x.GetActiveByRoomIdsAsync(It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync([ev]);
 
-            var request = new EventModel("Nowa nazwa", Today.AddDays(2), Today.AddDays(3), false, new TimeOnly(9, 0), new TimeOnly(12, 0));
+            var request = new EventModel("Nowa nazwa", Today.AddDays(2), Today.AddDays(3), false, new TimeOnly(9, 0), new TimeOnly(12, 0), EventPriority.Medium);
             var result = await _sut.UpdateAsync(ev.Id, [_room.Id], request);
 
             result.IsSuccess.Should().BeTrue();
@@ -280,13 +320,31 @@ namespace RoomReservation.Core.Tests.Services
             _availabilityServiceMock.Setup(x => x.GetConflictingReservationsForRoomsAsync(
                     It.Is<IReadOnlyList<Guid>>(ids => ids.Contains(_room.Id) && ids.Contains(removedRoom.Id)),
                     It.IsAny<IReadOnlyList<Availability>>(),
-                    It.Is<IReadOnlyList<Event>>(events => events.Count == 1 && events[0].Rooms.Count == 1)))
+                    It.Is<IReadOnlyList<Event>>(events => events.Count == 1 && events[0].Rooms.Count == 1),
+                    It.IsAny<DateOnly>(),
+                    It.IsAny<DateOnly>()))
                 .ReturnsAsync([ReservationOn(Today.AddDays(1))]);
 
             var result = await _sut.UpdateAsync(ev.Id, [_room.Id], ClosedEvent(Today.AddDays(1), Today.AddDays(2)));
 
             result.Error.Should().BeOfType<ConflictError<ConflictingReservationModel>>();
             _unitOfWorkMock.Verify(x => x.SaveChangesAsync(), Times.Never);
+        }
+
+        [Fact]
+        public async Task UpdateAsync_ChecksReservationsInOldAndNewDates()
+        {
+            var ev = ExistingEvent(Today.AddDays(1), Today.AddDays(1));
+            _eventsMock.Setup(x => x.GetByIdAsync(ev.Id)).ReturnsAsync(ev);
+
+            await _sut.UpdateAsync(ev.Id, [_room.Id], ClosedEvent(Today.AddDays(4), Today.AddDays(6)));
+
+            _availabilityServiceMock.Verify(x => x.GetConflictingReservationsForRoomsAsync(
+                It.IsAny<IReadOnlyList<Guid>>(),
+                It.IsAny<IReadOnlyList<Availability>>(),
+                It.IsAny<IReadOnlyList<Event>>(),
+                Today.AddDays(1),
+                Today.AddDays(6)), Times.Once);
         }
 
         #endregion

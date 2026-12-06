@@ -278,20 +278,6 @@ namespace RoomReservation.Core.Services
             return Result.Success();
         }
 
-        public async Task<IReadOnlyList<Reservation>> GetConflictingWithEventAsync(Event ev)
-        {
-            var activeReservations = await reservationRepository.GetActiveFutureByRoomIdsAsync([.. ev.Rooms.Select(rm => rm.Id)]);
-            var relevantReservations = activeReservations.Where(r => ev.StartDate <= r.Date && r.Date <= ev.EndDate);
-
-            if (ev.IsClosed)
-                return [.. relevantReservations];
-
-            var conflictingReservations = relevantReservations
-                .Where(r => !(ev.StartTime <= r.StartTime && r.EndTime <= ev.EndTime));
-
-            return [.. conflictingReservations];
-        }
-
         private void CancelWithNotification(Reservation reservation, string? reason, Guid? cancelledById, string cancelledByName)
         {
             reservation.CanceledById = cancelledById;

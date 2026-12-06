@@ -16,6 +16,7 @@ namespace RoomReservation.Api.Extensions.Mappers
                 IsClosed = ev.IsClosed,
                 StartTime = ev.StartTime,
                 EndTime = ev.EndTime,
+                Priority = ev.Priority,
                 Rooms = [.. ev.Rooms.Select(r => r.ToBasicDto())]
             };
         }

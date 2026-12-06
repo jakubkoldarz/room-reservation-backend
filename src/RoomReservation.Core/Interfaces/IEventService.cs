@@ -1,4 +1,5 @@
 ﻿using RoomReservation.Core.Entities;
+using RoomReservation.Core.Enums;
 using RoomReservation.Core.Filters;
 using RoomReservation.Core.Models;
 using RoomReservation.Core.Models.Events;
@@ -8,7 +9,7 @@ namespace RoomReservation.Core.Interfaces
 {
     public interface IEventService
     {
-        IReadOnlyList<Event> GetConflictingEvents(IReadOnlyList<Guid> roomIds, DateOnly startDate, DateOnly endDate, IReadOnlyList<Event> existingEvents, Guid? excludeEventId = null);
+        IReadOnlyList<Event> GetConflictingEvents(IReadOnlyList<Guid> roomIds, DateOnly startDate, DateOnly endDate, EventPriority priority, IReadOnlyList<Event> existingEvents, Guid? excludeEventId = null);
 
         Task<ResultT<Event>> GetByIdAsync(Guid eventId);
         Task<ResultT<PagedList<Event>>> GetAllAsync(EventFilter filters);

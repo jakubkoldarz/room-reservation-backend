@@ -1,4 +1,5 @@
-﻿using System.ComponentModel.DataAnnotations;
+﻿using RoomReservation.Core.Enums;
+using System.ComponentModel.DataAnnotations;
 
 namespace RoomReservation.Api.Dtos.Events.Requests
 {
@@ -11,5 +12,6 @@ namespace RoomReservation.Api.Dtos.Events.Requests
         [Required] public bool IsClosed { get; init; }
         public TimeOnly? StartTime { get; init; }
         public TimeOnly? EndTime { get; init; }
+        [Required, EnumDataType(typeof(EventPriority))] public EventPriority Priority { get; init; } = EventPriority.Medium;
     }
 }
