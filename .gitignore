@@ -367,3 +367,4 @@ FodyWeavers.xsd
 
 docker-compose.override.yml
 .env
+/seed-zrzuty.sql
