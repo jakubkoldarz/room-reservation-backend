@@ -28,6 +28,9 @@ namespace RoomReservation.Core.Services
             if (userToUpdate is null)
                 return new Error("User not found", ErrorType.NotFound);
 
+            if (!userToUpdate.IsEmailVerified)
+                return new Error("Email is not confirmed", ErrorType.Forbidden);
+
             userToUpdate.Firstname = firstname;
             userToUpdate.Lastname = lastname;
             userToUpdate.IsProfileComplete = true;

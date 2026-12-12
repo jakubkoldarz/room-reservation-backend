@@ -75,9 +75,26 @@ namespace RoomReservation.Core.Tests.Services
         }
 
         [Fact]
+        public async Task UpdateUserAsync_WhenEmailIsNotConfirmed_ReturnsForbiddenAndDoesNotSave()
+        {
+            var user = UserFaker.Create(firstname: "Old", lastname: "Name");
+            _usersMock.Setup(x => x.GetByIdAsync(user.Id))
+                      .ReturnsAsync(user);
+
+            var result = await _sut.UpdateUserAsync(user.Id, "Anna", "Nowak");
+
+            result.IsSuccess.Should().BeFalse();
+            result.Error!.ErrorType.Should().Be(ErrorType.Forbidden);
+            user.Firstname.Should().Be("Old");
+            user.IsProfileComplete.Should().BeFalse();
+            _unitOfWorkMock.Verify(x => x.SaveChangesAsync(), Times.Never);
+        }
+
+        [Fact]
         public async Task UpdateUserAsync_WhenUserExists_UpdatesNamesAndCompletesProfile()
         {
             var user = UserFaker.Create(firstname: "Old", lastname: "Name");
+            user.IsEmailVerified = true;
             _usersMock.Setup(x => x.GetByIdAsync(user.Id))
                       .ReturnsAsync(user);
 
